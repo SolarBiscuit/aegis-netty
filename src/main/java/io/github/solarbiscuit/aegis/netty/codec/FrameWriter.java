@@ -7,6 +7,7 @@ import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.EncoderException;
+import io.netty.util.IllegalReferenceCountException;
 
 /**
  * Puts the length in front of outgoing packets and passes them on. {@link FrameEncoder} is this as a finished handler; this class
@@ -35,6 +36,10 @@ public final class FrameWriter {
      * @throws EncoderException if the packet is above the limit. Netty completes the promise of a handler that throws
      */
     public void write(ChannelHandlerContext ctx, ByteBuf packet, ChannelPromise promise) {
+        if (packet.refCnt() == 0) {
+            // A bug of the caller. Without this, the pool could hand out the same object for the length, and garbage would be sent.
+            throw new IllegalReferenceCountException(0);
+        }
         ByteBuf header = null;
         try {
             int length = packet.readableBytes();

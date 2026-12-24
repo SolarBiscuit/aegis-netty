@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Proxy;
-
 import org.junit.jupiter.api.Test;
 
 import io.netty.buffer.ByteBuf;
@@ -21,6 +19,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.EncoderException;
+import io.netty.util.IllegalReferenceCountException;
 import io.netty.util.ReferenceCountUtil;
 
 class FrameEncoderTest {
@@ -87,10 +86,7 @@ class FrameEncoderTest {
 
     @Test
     void c2_noMemoryForTheLengthFailsThePacketAndReleasesIt() {
-        ByteBufAllocator full = (ByteBufAllocator) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ByteBufAllocator.class}, (p, method, args) -> {
-            throw new OutOfMemoryError("test");
-        });
-        EmbeddedChannel channel = Buffers.channel(full, new FrameEncoder(LIMITS));
+        EmbeddedChannel channel = Buffers.channel(Buffers.full(), new FrameEncoder(LIMITS));
         ChannelFuture sent = channel.write(packet(Buffers.random(10), false));
         assertTrue(sent.cause() instanceof OutOfMemoryError, () -> "" + sent.cause());
         assertNull(channel.readOutbound());
@@ -116,6 +112,21 @@ class FrameEncoderTest {
         assertTrue(sent.cause() instanceof IllegalStateException, () -> "" + sent.cause());
         assertEquals(1, writes[0]);
         Buffers.assertAllReleased(this.alloc);
+    }
+
+    /** The pool of Netty 4.1.142 gives such a buffer to whoever asks next: the encoder, for the length. */
+    @Test
+    void aReleasedPacketIsNotSent() {
+        for (ByteBufAllocator alloc : Buffers.allocators()) {
+            EmbeddedChannel channel = Buffers.channel(alloc, new FrameEncoder(LIMITS));
+            ByteBuf packet = alloc.ioBuffer().writeBytes(Buffers.random(10));
+            packet.release();
+            ChannelFuture sent = channel.write(packet);
+            assertTrue(sent.cause() instanceof IllegalReferenceCountException, () -> packet + ": " + sent.cause());
+            channel.flushOutbound();
+            assertNull(channel.readOutbound());
+            channel.finish();
+        }
     }
 
     @Test
