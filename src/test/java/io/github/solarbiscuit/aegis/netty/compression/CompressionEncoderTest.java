@@ -141,6 +141,27 @@ class CompressionEncoderTest {
         channel.finish();
     }
 
+    /** What waits for a slow client is limited by what is in the buffers, so they must not be much larger than that. */
+    @Test
+    void aPacketThatWaitsKeepsLittleUnusedMemory() throws Exception {
+        EmbeddedChannel channel = Buffers.channel(this.alloc, new CompressionEncoder(6, 256));
+        for (int length : new int[] {1000, 1100, 2000, 20_000, 1_000_000}) {
+            for (byte[] data : List.of(new byte[length], sample(length), Buffers.random(length))) {
+                channel.writeOutbound(this.alloc.directBuffer(length).writeBytes(data));
+                ByteBuf out = channel.readOutbound();
+                long held = this.alloc.metric().usedDirectMemory() + this.alloc.metric().usedHeapMemory(); // heap if Netty has no Unsafe
+                int used = out.writerIndex();
+                assertTrue(held < used + 1024 || held < 2 * used, () -> length + " bytes: " + used + " used, " + held + " held");
+                if (length == 1000 || 2 * used > length + 100) {
+                    assertTrue(held > length, "not worth a copy");
+                }
+                assertArrayEquals(data, unpack(ByteBufUtil.getBytes(out)));
+                out.release();
+            }
+        }
+        channel.finish();
+    }
+
     /** A size of 0 means "not compressed", so an empty packet cannot be sent any other way. */
     @Test
     void anEmptyPacketIsNeverCompressed() {

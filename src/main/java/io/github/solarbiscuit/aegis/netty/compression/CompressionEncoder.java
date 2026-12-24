@@ -18,6 +18,9 @@ import io.netty.util.IllegalReferenceCountException;
  * </ul>
  */
 public final class CompressionEncoder extends ChannelOutboundHandlerAdapter {
+    /** Less than this is not worth a copy. */
+    private static final int MIN_UNUSED = 1024;
+
     private final ContextShare share;
     private volatile int threshold;
 
@@ -89,6 +92,11 @@ public final class CompressionEncoder extends ChannelOutboundHandlerAdapter {
         try {
             VarInts.write(Headroom.reserve(out), length);
             Zlib.compress(context, packet, out);
+            // It may wait a long time for a slow client. The limits for that count what is in a buffer, not how large it is.
+            int unused = out.writableBytes();
+            if (unused >= MIN_UNUSED && unused >= out.writerIndex()) {
+                out.capacity(out.writerIndex());
+            }
             return out;
         } catch (Throwable e) {
             out.release();
