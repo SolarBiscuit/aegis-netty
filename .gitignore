@@ -1,0 +1,28 @@
+# Whitelist: ignore everything, then re-include what is needed to build, test and license the library.
+/*
+
+!/.gitignore
+!/.gitattributes
+!/.github/
+
+# Gradle build
+!/*.gradle
+!/gradle.properties
+!/gradlew
+!/gradlew.bat
+!/gradle/
+
+# Sources and tests
+!/src/
+
+# Licences and the two public documents
+!/LICENSE
+!/licenses/
+!/README.md
+!/CHANGELOG.md
+
+# Never commit build output or editor files
+**/build/
+**/out/
+*.iml
+.idea/
