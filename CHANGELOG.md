@@ -11,5 +11,6 @@ Newest first.
   is checked before memory is allocated for it. Packets that wait for a slow client keep only the memory they need.
 - Flush batching: `FlushHandler` sends a burst of packets with one flush, also when the packets are still queued at its end. `FlushBatch` does it for many connections. A connection that is
   sent nothing is not woken.
+- `SecurityLog`: who was refused and why, for people on the console and for fail2ban in a file. A flood makes one line per address and minute.
 - One jar for Netty 4.1 (from 4.1.82) and 4.2, for Java 17 and newer.
 - Repository created.

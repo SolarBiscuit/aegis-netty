@@ -43,11 +43,17 @@ final class ConnectionThrottle {
     private volatile long nextSweep;
     private volatile GuardSettings settings;
 
-    /** {@code clock}: milliseconds that never run backwards, from 0 up. */
+    /** {@code clock}: see {@link #clock()}. */
     ConnectionThrottle(GuardSettings settings, LongSupplier clock) {
         this.settings = settings;
         this.clock = clock;
         this.nextSweep = clock.getAsLong() + settings.windowMillis;
+    }
+
+    /** Milliseconds from 0 up. Unlike the time of day, they do not jump when somebody sets the clock. */
+    static LongSupplier clock() {
+        long start = System.nanoTime();
+        return () -> (System.nanoTime() - start) / 1_000_000;
     }
 
     void settings(GuardSettings settings) {

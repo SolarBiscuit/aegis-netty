@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 import org.junit.jupiter.api.Test;
 
@@ -353,6 +354,15 @@ class ConnectionThrottleTest {
         assertEquals(Verdict.ALLOW, accept(t, a));
         assertEquals(Verdict.ALLOW, accept(t, a));
         assertEquals(Verdict.RATE, accept(t, a), "no more than the new limit has been saved up");
+    }
+
+    @Test
+    void theClockStartsAtZeroAndGoesOn() throws Exception {
+        LongSupplier clock = ConnectionThrottle.clock();
+        long first = clock.getAsLong();
+        assertTrue(first >= 0 && first < 5000);
+        Thread.sleep(20);
+        assertTrue(clock.getAsLong() >= first + 19);
     }
 
     @Test
