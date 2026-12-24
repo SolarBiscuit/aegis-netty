@@ -372,6 +372,9 @@ class ConnectionThrottleTest {
         assertThrows(IllegalArgumentException.class, () -> b.throttle(1, Duration.ZERO, 8));
         assertThrows(IllegalArgumentException.class, () -> b.throttle(1, Duration.ofSeconds(3), 0));
         assertThrows(IllegalArgumentException.class, () -> b.banTime(Duration.ofSeconds(-1)));
+        assertThrows(IllegalArgumentException.class, () -> b.slowReaders(-1, 10, Duration.ofSeconds(1)));
+        assertThrows(IllegalArgumentException.class, () -> b.slowReaders(10, 9, Duration.ofSeconds(1)));
+        assertThrows(IllegalArgumentException.class, () -> b.slowReaders(10, 10, Duration.ZERO));
     }
 
     /** What a bad line or a shared address can cause must not lock anybody out. */

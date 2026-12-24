@@ -13,6 +13,10 @@ public final class GuardSettings {
     final int maxPending;
     final long banMillis;
     final List<AddressBlock> trusted;
+    final boolean slowReaders;
+    final long unsentSoft;
+    final long unsentHard;
+    final long stallMillis;
 
     private GuardSettings(Builder b) {
         this.throttle = b.throttle;
@@ -21,6 +25,10 @@ public final class GuardSettings {
         this.maxPending = b.maxPending;
         this.banMillis = b.banMillis;
         this.trusted = b.trusted;
+        this.slowReaders = b.slowReaders;
+        this.unsentSoft = b.unsentSoft;
+        this.unsentHard = b.unsentHard;
+        this.stallMillis = b.stallMillis;
     }
 
     /**
@@ -53,6 +61,10 @@ public final class GuardSettings {
         private int maxPending = 8;
         private long banMillis = 60_000;
         private List<AddressBlock> trusted = List.of();
+        private boolean slowReaders = true;
+        private long unsentSoft = 64L << 20;
+        private long unsentHard = 256L << 20;
+        private long stallMillis = 30_000;
 
         private Builder() {
         }
@@ -104,6 +116,35 @@ public final class GuardSettings {
          */
         public Builder trusted(Collection<AddressBlock> blocks) {
             this.trusted = List.copyOf(blocks);
+            return this;
+        }
+
+        /**
+         * When to close a connection whose client does not take what it is sent; see {@link ConnectionGuard#checkUnsent}. Default:
+         * from 64 MiB on after 30 seconds, above 256 MiB at once. Applies to trusted addresses too, because the memory is just as
+         * full.
+         *
+         * @param watchFrom waiting bytes from which on the connection is watched
+         * @param limit     waiting bytes at which it is closed even if the client is still reading. Has to be well above everything
+         *                  that is sent to a player who joins
+         * @param stall     with more than {@code watchFrom} waiting: closed after this time without a single byte taken
+         * @return this
+         */
+        public Builder slowReaders(long watchFrom, long limit, Duration stall) {
+            this.unsentSoft = atLeast(0, watchFrom, "watchFrom");
+            this.unsentHard = atLeast(watchFrom, limit, "limit");
+            this.stallMillis = atLeast(1, stall.toMillis(), "stall in milliseconds");
+            this.slowReaders = true;
+            return this;
+        }
+
+        /**
+         * Never closes a connection because its client does not read.
+         *
+         * @return this
+         */
+        public Builder noSlowReaders() {
+            this.slowReaders = false;
             return this;
         }
 
