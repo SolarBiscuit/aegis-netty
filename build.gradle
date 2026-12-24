@@ -1,0 +1,84 @@
+plugins {
+    id 'java-library'
+}
+
+// The oldest Netty that matters (Minecraft 1.20.1) is the one to compile against. The same compiled tests run with all of them.
+def oldestNetty = '4.1.82.Final'
+def otherNetty = ['4.1.142.Final': 'netty-codec', '4.2.22.Final': 'netty-codec-base']
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+    withSourcesJar()
+    withJavadocJar()
+}
+
+repositories {
+    mavenCentral()
+}
+
+configurations {
+    console
+}
+
+dependencies {
+    console 'org.junit.platform:junit-platform-console-standalone:1.10.2' // runs the tests without Gradle
+    // Whoever uses the library brings Netty.
+    compileOnly "io.netty:netty-codec:$oldestNetty"
+    testImplementation "io.netty:netty-codec:$oldestNetty"
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// build/netty/<version>/: the jars of the other Netty versions, for tests that swap them in.
+def nettyJars = tasks.register('nettyJars')
+otherNetty.each { version, codec ->
+    def name = 'netty' + version.replaceAll('[^0-9]', '')
+    def jars = configurations.create(name)
+    dependencies.add(name, "io.netty:$codec:$version")
+    def copy = tasks.register(name + 'Jars', Sync) {
+        from jars
+        into layout.buildDirectory.dir("netty/$version")
+    }
+    nettyJars.configure { dependsOn copy }
+}
+tasks.named('testClasses').configure { dependsOn nettyJars }
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}
+
+tasks.named('javadoc', Javadoc).configure {
+    options.encoding = 'UTF-8'
+    options.addBooleanOption('Xdoclint:all', true)
+    options.addBooleanOption('Werror', true)
+    options.addBooleanOption('notimestamp', true)
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes(
+                'Automatic-Module-Name': 'io.github.solarbiscuit.aegis.netty',
+                // Forge needs this to load the library from inside a mod jar. Ignored everywhere else.
+                'FMLModType': 'GAMELIBRARY',
+                'Implementation-Title': project.name,
+                'Implementation-Version': project.version,
+        )
+    }
+}
+
+// Every jar carries the licence, and is the same byte for byte when built again.
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+tasks.withType(Jar).configureEach {
+    from('LICENSE') { into 'META-INF' }
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    maxHeapSize = '1g'
+}
