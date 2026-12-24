@@ -1,1 +1,11 @@
 rootProject.name = 'aegis-netty'
+
+// aegis-deflate is not released yet, so it is built from its repo next to this one: https://github.com/SolarBiscuit/aegis-deflate
+// Another place: -PaegisDeflate=<folder>. Its native libraries come from its own native/build.py; without them it uses java.util.zip.
+def deflate = file(providers.gradleProperty('aegisDeflate').getOrElse('../aegis-deflate'))
+if (!new File(deflate, 'settings.gradle').isFile()) {
+    throw new GradleException("aegis-deflate is missing. Clone https://github.com/SolarBiscuit/aegis-deflate to $deflate, or set -PaegisDeflate=<folder>.")
+}
+includeBuild(deflate) {
+    name = 'aegis-deflate'
+}

@@ -22,6 +22,7 @@ configurations {
 
 dependencies {
     console 'org.junit.platform:junit-platform-console-standalone:1.10.2' // runs the tests without Gradle
+    implementation 'io.github.solarbiscuit:aegis-deflate:0.1.0-SNAPSHOT' // the included build, see settings.gradle
     // Whoever uses the library brings Netty.
     compileOnly "io.netty:netty-codec:$oldestNetty"
     testImplementation "io.netty:netty-codec:$oldestNetty"
