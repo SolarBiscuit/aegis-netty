@@ -29,8 +29,15 @@ public final class EarlyRefusal extends ChannelInboundHandlerAdapter {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
-        if (!(msg instanceof Channel channel) || this.guard.connected(channel)) {
+        if (!(msg instanceof Channel channel)) {
             ctx.fireChannelRead(msg);
+        } else if (this.guard.connected(channel)) {
+            ctx.fireChannelRead(msg);
+            if (!channel.isOpen()) {
+                // Netty has dropped it already, for example because a socket option could not be set. It never completes the closeFuture
+                // then, so the place has to be given back here.
+                this.guard.loggedIn(channel);
+            }
         }
     }
 }

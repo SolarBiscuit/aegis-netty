@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Timeout;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.local.LocalAddress;
 
@@ -83,6 +85,25 @@ class ConnectionGuardTest {
         assertNull(listener.readInbound());
         assertTrue(first.isOpen());
         assertFalse(second.isOpen());
+    }
+
+    /** What Netty does when a socket option cannot be set, as on macOS for a client that is gone already. It never completes the closeFuture then. */
+    @Test
+    void aConnectionThatNettyDropsGivesItsPlaceBack() {
+        EmbeddedChannel listener = new EmbeddedChannel(new EarlyRefusal(guard(GuardSettings.builder().throttle(100, Duration.ofSeconds(3), 1))), new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                ((Channel) msg).unsafe().closeForcibly();
+                ctx.fireChannelRead(msg);
+            }
+        });
+        for (int i = 0; i < 5; i++) {
+            EmbeddedChannel dropped = from("203.0.113.7");
+            listener.writeInbound(dropped);
+            assertSame(dropped, listener.readInbound(), "let in");
+            assertFalse(dropped.isOpen());
+            assertFalse(dropped.closeFuture().isDone(), "otherwise this tests nothing");
+        }
     }
 
     @Test
