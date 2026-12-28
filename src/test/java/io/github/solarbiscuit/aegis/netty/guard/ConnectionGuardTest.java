@@ -188,15 +188,15 @@ class ConnectionGuardTest {
         ConnectionGuard guard = guard(GuardSettings.builder());
         EmbeddedChannel c = from("203.0.113.7");
         AtomicInteger asked = new AtomicInteger();
+        long start = System.nanoTime(); // before the limit is set, or a pause of this thread in between would look like closing too early
         guard.limitLogin(c, Duration.ofMillis(300), () -> asked.incrementAndGet() > 0);
-        long start = System.nanoTime();
         while (c.isOpen() && System.nanoTime() - start < 3_000_000_000L) {
             c.writeInbound(Unpooled.wrappedBuffer(new byte[1]));
             Thread.sleep(5);
             c.runScheduledPendingTasks();
         }
         assertFalse(c.isOpen());
-        assertTrue(System.nanoTime() - start >= 290_000_000, "not too early");
+        assertTrue(System.nanoTime() - start >= 300_000_000, "not too early");
         assertEquals(1, asked.get());
         assertEquals(List.of("Connection from 203.0.113.7 refused/closed: PRE_LOGIN_TIMEOUT - no login after 0 s"), this.console);
         assertTrue(guard.connected(from("203.0.113.7")), "not banned");
