@@ -2,7 +2,7 @@
 
 Building blocks for a fast, hardened Minecraft connection on [Netty](https://netty.io): framing, compression, flush batching and connection limits.
 
-> **In development. There is nothing to download yet.** All four parts work and are tested on Linux; tests on Windows and macOS come next, and names may still change. It builds on [aegis-deflate](https://github.com/SolarBiscuit/aegis-deflate), the compression library.
+> **In development. There is nothing to download yet.** All four parts work, and names may still change. It builds on [aegis-deflate](https://github.com/SolarBiscuit/aegis-deflate), the compression library.
 
 It will hold the parts of [Aegis](https://github.com/SolarBiscuit/Aegis) that do not depend on Minecraft or a mod loader, for Java 17, 21 and 25.
 
@@ -52,6 +52,11 @@ static ServerBootstrap server(EventLoopGroup group, SecurityLog log) {
 - Call `guard.loggedIn(channel)` once a player has logged in, and `guard.checkUnsent(channel)` for each connection now and then, for example once per tick.
 - For a burst: `hold()` on the connection's `FlushHandler`, `beforeSend()` before each packet, `release()` at the end. Call `tick()` once per tick.
 - `new SecurityLog(logger::warn, file)` makes the log. Close it when the server stops.
+
+## Tested on
+
+Every push runs all tests on Linux and Windows (x86-64) and macOS (ARM), each with Java 17, 21 and 25, Netty 4.1.82, 4.1.142 and 4.2.22, and three ways to compress. One of the tests opens 400 real
+connections, most of which stall, send garbage, stop reading or vanish, and checks afterwards that every byte was released.
 
 ## Building
 
