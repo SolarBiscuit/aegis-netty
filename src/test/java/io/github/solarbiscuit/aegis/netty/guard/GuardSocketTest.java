@@ -199,13 +199,18 @@ class GuardSocketTest {
         return new WeakReference<>(player);
     }
 
-    // Slow readers: a look every 20 ms, closed after 300 ms without a byte.
+    // Slow readers: a look every 20 ms, closed after 300 ms without a byte, unless a test says otherwise.
 
     private Socket slowClient;
     private Channel slow;
 
     private void slowReaders(long soft, long hard) throws Exception {
-        this.guard.settings(GuardSettings.builder().slowReaders(soft, hard, Duration.ofMillis(300)).build());
+        slowReaders(soft, hard, 300);
+    }
+
+    /** Where the client must stay, the time has to be longer than 1 s: Windows Server sometimes sends nothing for that long, to a client that reads. */
+    private void slowReaders(long soft, long hard, long stallMillis) throws Exception {
+        this.guard.settings(GuardSettings.builder().slowReaders(soft, hard, Duration.ofMillis(stallMillis)).build());
         this.slowClient = connect();
         this.slow = this.accepted.take();
         onNetty();
@@ -255,15 +260,15 @@ class GuardSocketTest {
 
     @Test
     void aSlowClientThatKeepsReadingStays() throws Exception {
-        slowReaders(MIB, 64 * MIB);
-        ByteBuf data = send(8, MIB);
+        slowReaders(MIB, 64 * MIB, 3000);
+        ByteBuf data = send(2, 4 * MIB); // the client is busy with the first one for longer than a stall may take
         this.guard.checkUnsent(this.slow);
-        for (int i = 0; i < 24; i++) { // with pauses, and all together much longer than a stall may take
-            read(MIB / 8, 0);
-            Thread.sleep(60);
+        for (int i = 0; i < 40; i++) { // 6 s, most of which is pauses
+            read(MIB / 16, 0);
+            Thread.sleep(150);
         }
         assertTrue(this.guard.isWatching(this.slow), "still behind");
-        read(5L * MIB, 0);
+        read(8L * MIB - 40 * (MIB / 16), 0);
         for (int i = 0; i < 200 && this.guard.isWatching(this.slow); i++) {
             Thread.sleep(10);
         }
@@ -277,12 +282,12 @@ class GuardSocketTest {
     /** A Netty thread that is stuck sends nothing either. That is not the client's fault. */
     @Test
     void aBusyNettyThreadIsNotASlowClient() throws Exception {
-        slowReaders(MIB, 64 * MIB);
+        slowReaders(MIB, 64 * MIB, 1500);
         ByteBuf data = send(8, MIB);
         this.guard.checkUnsent(this.slow);
         this.group.execute(() -> {
             try {
-                Thread.sleep(900);
+                Thread.sleep(2500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
