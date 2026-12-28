@@ -43,7 +43,8 @@ otherNetty.each { version, codec ->
     }
     nettyJars.configure { dependsOn copy }
 }
-tasks.named('testClasses').configure { dependsOn nettyJars }
+// Also the jar of aegis-deflate: whoever runs the compiled tests without Gradle needs it, and compiling alone does not build it.
+tasks.named('testClasses').configure { dependsOn nettyJars, configurations.testRuntimeClasspath }
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
