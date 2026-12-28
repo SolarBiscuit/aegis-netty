@@ -180,6 +180,7 @@ class LoadTest {
     /** Only a part of them, or a long run would collect millions. */
     private final Queue<WeakReference<Channel>> seen = new ConcurrentLinkedQueue<>();
     private SocketAddress server;
+    private Channel listener;
     private ConnectionGuard guard;
     /** The guard is asked by {@link EarlyRefusal}, and not in {@code initChannel}. */
     private boolean early;
@@ -433,8 +434,36 @@ class LoadTest {
         }
         socket.setSoTimeout(30_000);
         socket.setTcpNoDelay(true);
-        socket.connect(this.server);
+        long start = System.nanoTime();
+        try {
+            socket.connect(this.server);
+        } catch (IOException e) {
+            long took = millisSince(start);
+            socket.close();
+            throw new IOException(e.getMessage() + " after " + took + " ms, " + whyNot(link), e);
+        }
         return socket;
+    }
+
+    private static long millisSince(long start) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+    }
+
+    /** Windows let a connect time out once, and never again in 670,000. This tells a server that is stuck from a system that loses connections. */
+    private String whyNot(Link link) {
+        String accepted = BY_PORT.get(link.port) == link ? "not accepted by the server" : "accepted by the server";
+        long start = System.nanoTime();
+        boolean answers = this.listener.eventLoop().submit(() -> { }).awaitUninterruptibly(10, TimeUnit.SECONDS);
+        String thread = (answers ? "its thread answers after " : "its thread does not answer for ") + millisSince(start) + " ms";
+        start = System.nanoTime();
+        String second;
+        try (Socket socket = new Socket()) {
+            socket.connect(this.server, 10_000);
+            second = "works";
+        } catch (IOException e) {
+            second = "fails too (" + e.getMessage() + ")";
+        }
+        return accepted + ", " + thread + ", a second connect " + second + " after " + millisSince(start) + " ms";
     }
 
     /** At random: a normal end, or a reset. */
@@ -662,6 +691,7 @@ class LoadTest {
                             initialize(channel);
                         }
                     }).bind(InetAddress.getLoopbackAddress(), 0).sync().channel();
+            this.listener = listener;
             this.server = listener.localAddress();
 
             AtomicInteger next = new AtomicInteger();
