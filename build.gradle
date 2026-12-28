@@ -80,6 +80,32 @@ tasks.withType(Jar).configureEach {
     from('LICENSE') { into 'META-INF' }
 }
 
+// Everything that another computer needs to test the finished jar with nothing but Java. RunKit says how.
+def compileRunKit = tasks.register('compileRunKit', JavaCompile) {
+    source '.github/ci'
+    include 'RunKit.java'
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('runkit')
+    options.release = 8 // so that it starts with whatever Java a computer has, and then looks for the right ones
+    options.compilerArgs = ['-Xlint:all,-options', '-Werror']
+}
+tasks.register('testKit', Sync) {
+    into layout.buildDirectory.dir('testkit/kit')
+    from(compileRunKit) { include '*.class' }
+    from(sourceSets.test.output) { into 'tests' }
+    into('lib') {
+        from tasks.named('jar')
+        from(configurations.runtimeClasspath) // aegis-deflate
+        from(configurations.console)
+    }
+    into("netty-$oldestNetty") {
+        from(configurations.testRuntimeClasspath) { include 'netty-*.jar' }
+    }
+    otherNetty.keySet().each { version ->
+        into("netty-$version") { from configurations.named('netty' + version.replaceAll('[^0-9]', '')) }
+    }
+}
+
 tasks.named('test', Test).configure {
     useJUnitPlatform()
     maxHeapSize = '1g'

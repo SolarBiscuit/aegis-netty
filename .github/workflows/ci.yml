@@ -1,0 +1,71 @@
+# Builds everything once on Linux, then runs exactly those files on Linux, Windows and macOS with nine combinations of Java and Netty and three ways to compress.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: aegis-netty
+          persist-credentials: false
+      # Not released yet, so it is built here: this commit, next to our folder, where settings.gradle looks for it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: SolarBiscuit/aegis-deflate
+          ref: b8c096398814943f35d4c9033ef805e660a620a3
+          path: aegis-deflate
+          persist-credentials: false
+      - name: Get Zig
+        run: bash aegis-deflate/.github/ci/get-zig.sh "$RUNNER_TEMP/zig"
+      - name: Native libraries of aegis-deflate, compared with its listed hashes
+        run: python3 aegis-deflate/native/build.py --zig "$RUNNER_TEMP/zig/zig" --java-home "$JAVA_HOME_17_X64" --check
+      - name: Jars and test kit
+        working-directory: aegis-netty
+        run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon --console=plain assemble testKit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit
+          path: aegis-netty/build/testkit
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    name: ${{ matrix.name }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # One ARM system: aegis-deflate tests its native code on the others.
+        include:
+          - { name: Linux, runner: ubuntu-24.04 }
+          - { name: Windows, runner: windows-2025 }
+          - { name: macOS on ARM, runner: macos-26 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kit
+          path: .
+      - name: Java 17, 21 and 25 with every Netty
+        run: java -cp kit RunKit --all
