@@ -108,13 +108,16 @@ class LoadTest {
             this.address = address;
         }
 
-        /** Until the server has closed its side. Some systems never tell a server about a client that was gone before it was accepted. */
+        /**
+         * Until the server has closed its side. Some systems never tell a server about a client that was gone before it was accepted. Its entry then stays,
+         * so that nobody else uses the port: the server could still accept the old connection and take it for the new one.
+         */
         void awaitClosed() throws InterruptedException {
             for (int i = 0; i < 300; i++) {
                 if (this.closed.await(100, TimeUnit.MILLISECONDS)) {
                     return;
                 }
-                if (i >= 10 && BY_PORT.remove(this.port, this)) {
+                if (i >= 10 && BY_PORT.get(this.port) == this) {
                     return;
                 }
             }
@@ -391,15 +394,21 @@ class LoadTest {
     // The clients.
 
     private Socket connect(Link link, boolean slow) throws IOException {
-        Socket socket = new Socket();
-        if (slow) {
-            socket.setReceiveBufferSize(16 * 1024);
+        Socket socket;
+        while (true) {
+            socket = new Socket();
+            if (slow) {
+                socket.setReceiveBufferSize(16 * 1024);
+            }
+            socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            link.port = socket.getLocalPort();
+            if (BY_PORT.putIfAbsent(link.port, link) == null) { // before connecting, or the server could be faster
+                break;
+            }
+            socket.close(); // the port of a client that left before the server has accepted it
         }
         socket.setSoTimeout(30_000);
         socket.setTcpNoDelay(true);
-        socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
-        link.port = socket.getLocalPort();
-        BY_PORT.put(link.port, link); // before connecting, or the server could be faster
         socket.connect(this.server);
         return socket;
     }
@@ -642,8 +651,8 @@ class LoadTest {
                             StackTraceElement at = Arrays.stream(e.getStackTrace()).filter(s -> s.getClassName().equals(LoadTest.class.getName())).findFirst().orElse(null);
                             this.problems.add("client " + number + ": " + (e instanceof EOFException ? "the connection ended too early" : e.toString()) + " at " + at);
                         }
-                        if (this.problems.size() > 20) {
-                            return;
+                        if (!this.problems.isEmpty()) {
+                            return; // the others finish what they do. More clients would only wait for the same thing
                         }
                     }
                 }, "client " + i);
