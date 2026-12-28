@@ -451,6 +451,7 @@ class LoadTest {
     private void works(Link link, Random random) throws Exception {
         try (Socket socket = connect(link, false)) {
             int packets = 1 + random.nextInt(60);
+            int bursts = random.nextInt(9); // it stays for at least this many packets of the bursts, however rarely a system lets the server tick
             int[] sizes = new int[packets];
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             for (int i = 0; i < packets; i++) {
@@ -466,7 +467,7 @@ class LoadTest {
             int pushes = 0;
             boolean asked = false;
             while (true) {
-                if (echoes == packets && !asked) {
+                if (echoes == packets && pushes >= bursts && !asked) {
                     socket.getOutputStream().write(frame(content(BYE, 0, 0)));
                     asked = true;
                 }
