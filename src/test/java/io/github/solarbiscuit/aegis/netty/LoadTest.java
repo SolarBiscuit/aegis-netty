@@ -59,6 +59,7 @@ import io.netty.buffer.UnpooledByteBufAllocator;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerAdapter;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
@@ -179,9 +180,13 @@ class LoadTest {
         if (this.seen.size() < 2000) {
             this.seen.add(new WeakReference<>(channel));
         }
-        channel.closeFuture().addListener(f -> {
-            this.open.remove(channel);
-            link.closed.countDown();
+        channel.closeFuture().addListener(f -> link.closed.countDown());
+        // Netty takes the handlers out a little after the connection has closed, the first one last. Only then has everything been given back.
+        channel.pipeline().addFirst(new ChannelHandlerAdapter() {
+            @Override
+            public void handlerRemoved(ChannelHandlerContext ctx) {
+                LoadTest.this.open.remove(channel);
+            }
         });
         if (!this.guard.connected(channel)) {
             link.refused = true;
