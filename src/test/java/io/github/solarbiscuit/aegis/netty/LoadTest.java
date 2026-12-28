@@ -47,6 +47,7 @@ import io.github.solarbiscuit.aegis.netty.compression.CompressionEncoder;
 import io.github.solarbiscuit.aegis.netty.flush.FlushBatch;
 import io.github.solarbiscuit.aegis.netty.flush.FlushHandler;
 import io.github.solarbiscuit.aegis.netty.guard.ConnectionGuard;
+import io.github.solarbiscuit.aegis.netty.guard.EarlyRefusal;
 import io.github.solarbiscuit.aegis.netty.guard.GuardSettings;
 import io.github.solarbiscuit.aegis.netty.guard.Offence;
 import io.github.solarbiscuit.aegis.netty.guard.SecurityLog;
@@ -142,11 +143,25 @@ class LoadTest {
     }
 
     private static final class Accepted extends NioSocketChannel {
+        /** Null for a client that was gone before it was accepted: macOS then gives any address and port. */
         final Link link;
+        volatile boolean letIn;
 
         Accepted(Channel parent, SocketChannel socket) {
             super(parent, socket);
-            this.link = BY_PORT.remove(socket.socket().getPort());
+            InetAddress real = socket.socket().getInetAddress();
+            this.link = real != null && real.isLoopbackAddress() ? BY_PORT.remove(socket.socket().getPort()) : null;
+        }
+
+        /** And not the closeFuture, which Netty does not complete when it drops a connection before it has a thread. */
+        @Override
+        protected void doClose() throws Exception {
+            super.doClose();
+            if (this.link != null) {
+                this.link.refused = !this.letIn;
+                this.link.decided.countDown();
+                this.link.closed.countDown();
+            }
         }
 
         @Override
@@ -166,6 +181,8 @@ class LoadTest {
     private final Queue<WeakReference<Channel>> seen = new ConcurrentLinkedQueue<>();
     private SocketAddress server;
     private ConnectionGuard guard;
+    /** The guard is asked by {@link EarlyRefusal}, and not in {@code initChannel}. */
+    private boolean early;
 
     // The server.
 
@@ -176,11 +193,14 @@ class LoadTest {
 
     private void initialize(Channel channel) {
         Link link = ((Accepted) channel).link;
+        if (link == null) {
+            channel.close();
+            return;
+        }
         this.open.add(channel);
         if (this.seen.size() < 2000) {
             this.seen.add(new WeakReference<>(channel));
         }
-        channel.closeFuture().addListener(f -> link.closed.countDown());
         // Netty takes the handlers out a little after the connection has closed, the first one last. Only then has everything been given back.
         channel.pipeline().addFirst(new ChannelHandlerAdapter() {
             @Override
@@ -188,11 +208,10 @@ class LoadTest {
                 LoadTest.this.open.remove(channel);
             }
         });
-        if (!this.guard.connected(channel)) {
-            link.refused = true;
-            link.decided.countDown();
+        if (!this.early && !this.guard.connected(channel)) {
             return;
         }
+        ((Accepted) channel).letIn = true;
         link.decided.countDown();
         SizeLimits limits = SizeLimits.fixed(MAX_FRAME, MAX_PACKET);
         FlushHandler flush = new FlushHandler();
@@ -636,7 +655,7 @@ class LoadTest {
         NioEventLoopGroup group = new NioEventLoopGroup(3);
         try (SecurityLog log = new SecurityLog(line -> { }, null)) {
             this.guard = new ConnectionGuard(settings(false), log);
-            Channel listener = new ServerBootstrap().group(group).channel(Server.class).option(ChannelOption.SO_BACKLOG, 256)
+            Channel listener = new ServerBootstrap().group(group).channel(Server.class).handler(this.early ? new EarlyRefusal(this.guard) : new ChannelHandlerAdapter() { }).option(ChannelOption.SO_BACKLOG, 256)
                     .childOption(ChannelOption.ALLOCATOR, alloc).childOption(ChannelOption.SO_SNDBUF, 64 * 1024).childHandler(new ChannelInitializer<Channel>() {
                         @Override
                         protected void initChannel(Channel channel) {
@@ -744,6 +763,7 @@ class LoadTest {
     @Test
     void theSameWithBuffersFromAPool() throws Exception {
         PooledByteBufAllocator alloc = new PooledByteBufAllocator(true);
+        this.early = true;
         run(alloc);
         List<PoolArenaMetric> arenas = new ArrayList<>(alloc.metric().directArenas());
         arenas.addAll(alloc.metric().heapArenas());
