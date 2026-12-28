@@ -69,3 +69,6 @@ jobs:
           path: .
       - name: Java 17, 21 and 25 with every Netty
         run: java -cp kit RunKit --all
+      - name: What failed
+        if: failure()
+        run: cat result.txt
