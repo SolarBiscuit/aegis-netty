@@ -30,8 +30,6 @@ import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -68,25 +66,17 @@ class GuardSocketTest {
     private NioEventLoopGroup group;
     private Channel listener;
     private ConnectionGuard guard;
-    /** Refuse before the connection gets a pipeline and a thread. */
-    private volatile boolean early;
+    /** Ask the guard in {@code initChannel}. */
     private volatile boolean checked;
 
     @BeforeEach
     void start() throws Exception {
         this.group = new NioEventLoopGroup(1);
         this.guard = new ConnectionGuard(GuardSettings.builder().build(), new SecurityLog(this.console::add, null), ConnectionThrottle.clock(), 20);
-        this.listener = new ServerBootstrap().group(this.group).channel(Server.class).handler(new ChannelInboundHandlerAdapter() {
-            @Override
-            public void channelRead(ChannelHandlerContext ctx, Object msg) {
-                if (!GuardSocketTest.this.early || GuardSocketTest.this.guard.connected((Channel) msg)) {
-                    ctx.fireChannelRead(msg);
-                }
-            }
-        }).childOption(ChannelOption.SO_SNDBUF, 16 * 1024).childHandler(new ChannelInitializer<Channel>() {
+        this.listener = new ServerBootstrap().group(this.group).channel(Server.class).childOption(ChannelOption.SO_SNDBUF, 16 * 1024).childHandler(new ChannelInitializer<Channel>() {
             @Override
             protected void initChannel(Channel ch) {
-                if (GuardSocketTest.this.checked && !GuardSocketTest.this.early && !GuardSocketTest.this.guard.connected(ch)) {
+                if (GuardSocketTest.this.checked && !GuardSocketTest.this.guard.connected(ch)) {
                     return;
                 }
                 GuardSocketTest.this.accepted.add(ch);
@@ -121,7 +111,6 @@ class GuardSocketTest {
     }
 
     private void flood() throws Exception {
-        this.checked = true;
         for (int i = 0; i < 8; i++) {
             connect();
         }
@@ -158,12 +147,14 @@ class GuardSocketTest {
 
     @Test
     void aFloodIsResetAndLeavesNothingBehind() throws Exception {
+        this.checked = true;
         flood();
     }
 
     @Test
     void aFloodCanBeRefusedBeforeItGetsAPipeline() throws Exception {
-        this.early = true;
+        this.listener.pipeline().addFirst(new EarlyRefusal(this.guard));
+        onNetty();
         flood();
     }
 

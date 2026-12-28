@@ -13,6 +13,7 @@ Newest first.
   sent nothing is not woken.
 - `ConnectionGuard`: limits new connections per address, bans addresses that send wrong data, limits the time to log in and closes connections whose client no longer reads. The settings can
   change while the server runs.
+- `EarlyRefusal`: refuses connections before they get a pipeline and a thread. The server's threads can refuse about 1.8 times as many that way.
 - `SecurityLog`: who was refused and why, for people on the console and for fail2ban in a file. A flood makes one line per address and minute.
 - One jar for Netty 4.1 (from 4.1.82) and 4.2, for Java 17 and newer.
 - Repository created.

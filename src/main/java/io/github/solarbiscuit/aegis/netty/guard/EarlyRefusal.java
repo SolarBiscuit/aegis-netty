@@ -1,0 +1,36 @@
+package io.github.solarbiscuit.aegis.netty.guard;
+
+import java.util.Objects;
+
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+
+/**
+ * Asks a {@link ConnectionGuard} about each new connection before it gets a pipeline and a Netty thread, so that a flood costs the
+ * server about half as much. It belongs to the channel that listens, not to the connections:
+ * {@code new ServerBootstrap().handler(new EarlyRefusal(guard))}, or {@code pipeline().addFirst} on a channel that listens already.
+ * <p>
+ * It calls {@link ConnectionGuard#connected} itself. Calling that again for the same connection would count it twice.
+ */
+@ChannelHandler.Sharable
+public final class EarlyRefusal extends ChannelInboundHandlerAdapter {
+    private final ConnectionGuard guard;
+
+    /**
+     * A handler for the channel that listens. One can serve several of them.
+     *
+     * @param guard decides who gets in
+     */
+    public EarlyRefusal(ConnectionGuard guard) {
+        this.guard = Objects.requireNonNull(guard, "guard");
+    }
+
+    @Override
+    public void channelRead(ChannelHandlerContext ctx, Object msg) {
+        if (!(msg instanceof Channel channel) || this.guard.connected(channel)) {
+            ctx.fireChannelRead(msg);
+        }
+    }
+}

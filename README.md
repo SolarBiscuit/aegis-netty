@@ -32,12 +32,9 @@ static ServerBootstrap server(EventLoopGroup group, SecurityLog log) {
             .build(), log);
     SizeLimits limits = SizeLimits.fixed(2_097_151, 8_388_608); // bytes of a frame, bytes of a packet
 
-    return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class).childHandler(new ChannelInitializer<Channel>() {
+    return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class).handler(new EarlyRefusal(guard)).childHandler(new ChannelInitializer<Channel>() {
         @Override
         protected void initChannel(Channel channel) {
-            if (!guard.connected(channel)) {
-                return; // refused, and already closed
-            }
             YourPackets packets = new YourPackets(guard);
             guard.limitLogin(channel, Duration.ofSeconds(30), () -> !packets.loggedIn);
             channel.pipeline().addLast(
@@ -50,6 +47,8 @@ static ServerBootstrap server(EventLoopGroup group, SecurityLog log) {
 }
 ```
 
+- `EarlyRefusal` turns connections away before they get a pipeline, which costs the server about half as much in a flood. If you cannot reach the channel that listens, call
+  `guard.connected(channel)` first in `initChannel` instead, and stop there if it returns false. Do not use both.
 - Call `guard.loggedIn(channel)` once a player has logged in, and `guard.checkUnsent(channel)` for each connection now and then, for example once per tick.
 - For a burst: `hold()` on the connection's `FlushHandler`, `beforeSend()` before each packet, `release()` at the end. Call `tick()` once per tick.
 - `new SecurityLog(logger::warn, file)` makes the log. Close it when the server stops.

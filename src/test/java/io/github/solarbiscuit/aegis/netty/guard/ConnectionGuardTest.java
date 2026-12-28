@@ -3,6 +3,8 @@ package io.github.solarbiscuit.aegis.netty.guard;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -68,6 +70,26 @@ class ConnectionGuardTest {
         second.close();
         assertTrue(guard.connected(from("203.0.113.7")));
         assertTrue(first.isOpen() == false && third.isOpen() == false);
+    }
+
+    @Test
+    void whoIsRefusedEarlyIsNotPassedOn() {
+        EmbeddedChannel listener = new EmbeddedChannel(new EarlyRefusal(guard(GuardSettings.builder().throttle(100, Duration.ofSeconds(3), 1))));
+        EmbeddedChannel first = from("203.0.113.7");
+        EmbeddedChannel second = from("203.0.113.7");
+        listener.writeInbound(first);
+        assertSame(first, listener.readInbound());
+        listener.writeInbound(second);
+        assertNull(listener.readInbound());
+        assertTrue(first.isOpen());
+        assertFalse(second.isOpen());
+    }
+
+    @Test
+    void c1_otherMessagesPassEarlyRefusal() {
+        EmbeddedChannel listener = new EmbeddedChannel(new EarlyRefusal(guard(GuardSettings.builder())));
+        assertTrue(listener.writeInbound("text"));
+        assertEquals("text", listener.readInbound());
     }
 
     @Test

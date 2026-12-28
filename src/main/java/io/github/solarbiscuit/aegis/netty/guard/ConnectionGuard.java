@@ -75,7 +75,7 @@ public final class ConnectionGuard implements OffenceListener {
 
     /**
      * To be called for each new connection, as early as possible. Resets it if its address has too many or is banned. Otherwise it
-     * counts as not logged in until {@link #loggedIn} is called or it is closed.
+     * counts as not logged in until {@link #loggedIn} is called or it is closed. {@link EarlyRefusal} does this where it costs least.
      *
      * @param channel the new connection. It does not have to be registered with a Netty thread yet
      * @return false if it was refused and is closed

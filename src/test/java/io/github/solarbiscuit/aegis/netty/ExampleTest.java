@@ -24,6 +24,7 @@ import io.github.solarbiscuit.aegis.netty.compression.CompressionEncoder;
 import io.github.solarbiscuit.aegis.netty.flush.FlushHandler;
 import io.github.solarbiscuit.aegis.netty.guard.AddressBlock;
 import io.github.solarbiscuit.aegis.netty.guard.ConnectionGuard;
+import io.github.solarbiscuit.aegis.netty.guard.EarlyRefusal;
 import io.github.solarbiscuit.aegis.netty.guard.GuardSettings;
 import io.github.solarbiscuit.aegis.netty.guard.OffenceListener;
 import io.github.solarbiscuit.aegis.netty.guard.SecurityLog;
@@ -50,12 +51,9 @@ class ExampleTest {
                 .build(), log);
         SizeLimits limits = SizeLimits.fixed(2_097_151, 8_388_608); // bytes of a frame, bytes of a packet
 
-        return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class).childHandler(new ChannelInitializer<Channel>() {
+        return new ServerBootstrap().group(group).channel(NioServerSocketChannel.class).handler(new EarlyRefusal(guard)).childHandler(new ChannelInitializer<Channel>() {
             @Override
             protected void initChannel(Channel channel) {
-                if (!guard.connected(channel)) {
-                    return; // refused, and already closed
-                }
                 YourPackets packets = new YourPackets(guard);
                 guard.limitLogin(channel, Duration.ofSeconds(30), () -> !packets.loggedIn);
                 channel.pipeline().addLast(
