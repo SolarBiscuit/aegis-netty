@@ -6,9 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetAddress;
-import java.time.Duration;
 
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 class AddressBlockTest {
@@ -36,14 +34,12 @@ class AddressBlockTest {
     }
 
     @Test
-    void anythingElseIsRefusedWithoutAskingANameServer() {
-        assertThrows(IllegalArgumentException.class, () -> AddressBlock.parse("10.0.0.0/x")); // loads the classes, which can take longer
-        Assertions.assertTimeoutPreemptively(Duration.ofMillis(200), () -> {
-            for (String s : new String[] {"", " ", "/8", "example.com", "cafe", "999.1.1.1", "10.1", "10.0.0.256", "1.2.3.4.5", "2001:db8::g", "10.0.0.0/8/8", "10.0.0.0/", "10.0.0.0/33",
-                    "10.0.0.0/-1", "2001:db8::/129", "10.0.0.0/99999999999"}) {
-                String message = assertThrows(IllegalArgumentException.class, () -> AddressBlock.parse(s), s).getMessage();
-                assertTrue(message.endsWith(": " + s), message);
-            }
-        });
+    void anythingElseIsRefusedWithoutAskingANameServer() throws Exception {
+        assertTrue(InetAddress.getByName("localhost").isLoopbackAddress()); // a lookup would find this one, on every computer
+        for (String s : new String[] {"localhost", "", " ", "/8", "example.com", "cafe", "999.1.1.1", "10.1", "10.0.0.256", "1.2.3.4.5", "2001:db8::g", "10.0.0.0/8/8", "10.0.0.0/", "10.0.0.0/x",
+                "10.0.0.0/33", "10.0.0.0/-1", "2001:db8::/129", "10.0.0.0/99999999999"}) {
+            String message = assertThrows(IllegalArgumentException.class, () -> AddressBlock.parse(s), s).getMessage();
+            assertTrue(message.endsWith(": " + s), message);
+        }
     }
 }

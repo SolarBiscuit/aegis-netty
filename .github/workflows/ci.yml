@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: SolarBiscuit/aegis-deflate
-          ref: b8c096398814943f35d4c9033ef805e660a620a3
+          ref: b88f6777f0ee4cc0d1baaa2981f139d192e5c9d4
           path: aegis-deflate
           persist-credentials: false
       - name: Get Zig

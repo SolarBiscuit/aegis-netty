@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'maven-publish'
 }
 
 // The oldest Netty that matters (Minecraft 1.20.1) is the one to compile against. The same compiled tests run with all of them.
@@ -22,7 +23,8 @@ configurations {
 
 dependencies {
     console 'org.junit.platform:junit-platform-console-standalone:1.10.2' // runs the tests without Gradle
-    implementation 'io.github.solarbiscuit:aegis-deflate:0.1.0-SNAPSHOT' // the included build, see settings.gradle
+    // The included build takes its place, whatever version is written here (settings.gradle). This is the one that users will get.
+    implementation 'io.github.solarbiscuit:aegis-deflate:0.1.0'
     // Whoever uses the library brings Netty.
     compileOnly "io.netty:netty-codec:$oldestNetty"
     testImplementation "io.netty:netty-codec:$oldestNetty"
@@ -105,6 +107,50 @@ tasks.register('testKit', Sync) {
         into("netty-$version") { from configurations.named('netty' + version.replaceAll('[^0-9]', '')) }
     }
 }
+
+// `gradlew publishAllPublicationsToBuildRepository` puts the files of a release into build/central, in Maven's layout. aegis-deflate's .github/ci/bundle.py signs them.
+// Netty is not in the POM: whoever uses the library brings it.
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            pom {
+                name = 'aegis-netty'
+                description = 'Building blocks for a fast, hardened Minecraft connection on Netty 4.1 and 4.2: framing, compression, flush batching and connection limits.'
+                url = 'https://github.com/SolarBiscuit/aegis-netty'
+                inceptionYear = '2026'
+                licenses {
+                    license {
+                        name = 'MIT License'
+                        url = 'https://github.com/SolarBiscuit/aegis-netty/blob/main/LICENSE'
+                        distribution = 'repo'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'SolarBiscuit'
+                        name = 'SolarBiscuit'
+                        url = 'https://github.com/SolarBiscuit'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/SolarBiscuit/aegis-netty'
+                    connection = 'scm:git:https://github.com/SolarBiscuit/aegis-netty.git'
+                    developerConnection = 'scm:git:https://github.com/SolarBiscuit/aegis-netty.git'
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'build'
+            url = layout.buildDirectory.dir('central')
+        }
+    }
+}
+// Otherwise files of an older version stay beside the new ones.
+def emptyCentral = tasks.register('emptyCentral', Delete) { delete layout.buildDirectory.dir('central') }
+tasks.withType(PublishToMavenRepository).configureEach { dependsOn emptyCentral }
 
 tasks.named('test', Test).configure {
     useJUnitPlatform()
