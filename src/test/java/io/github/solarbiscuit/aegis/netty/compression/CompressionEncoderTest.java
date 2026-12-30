@@ -18,6 +18,8 @@ import java.util.zip.Inflater;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.solarbiscuit.aegis.deflate.Deflate;
+import io.github.solarbiscuit.aegis.deflate.DeflateContext;
 import io.github.solarbiscuit.aegis.deflate.NativeCounters;
 import io.github.solarbiscuit.aegis.netty.codec.Buffers;
 import io.github.solarbiscuit.aegis.netty.codec.Headroom;
@@ -90,22 +92,43 @@ class CompressionEncoderTest {
     @Test
     void everyKindOfBufferIsCompressedCorrectly() throws Exception {
         for (ByteBufAllocator alloc : Buffers.allocators()) {
-            EmbeddedChannel channel = Buffers.channel(alloc, new CompressionEncoder(6, 256));
-            for (int length : new int[] {1, 255, 256, 5000, 70_000}) {
-                byte[] data = sample(length);
-                for (ByteBuf packet : kinds(alloc, data)) {
-                    String kind = length + " bytes in " + packet;
-                    assertTrue(channel.writeOutbound(packet));
-                    ByteBuf out = channel.readOutbound();
-                    assertNull(channel.readOutbound(), "one buffer");
-                    assertEquals(length < 256, out.getByte(out.readerIndex()) == 0, kind);
-                    assertArrayEquals(data, unpack(ByteBufUtil.getBytes(out)), kind);
-                    assertTrue(out.release());
-                    assertEquals(0, packet.refCnt(), kind);
-                }
-            }
-            channel.finishAndReleaseAll();
+            everyKindOfBufferIsCompressedCorrectly(alloc, new CompressionEncoder(6, 256));
+            everyKindOfBufferIsCompressedCorrectly(alloc, new CompressionEncoder(6, 256, false));
         }
+    }
+
+    private static void everyKindOfBufferIsCompressedCorrectly(ByteBufAllocator alloc, CompressionEncoder encoder) throws Exception {
+        EmbeddedChannel channel = Buffers.channel(alloc, encoder);
+        for (int length : new int[] {1, 255, 256, 5000, 70_000}) {
+            byte[] data = sample(length);
+            for (ByteBuf packet : kinds(alloc, data)) {
+                String kind = length + " bytes in " + packet;
+                assertTrue(channel.writeOutbound(packet));
+                ByteBuf out = channel.readOutbound();
+                assertNull(channel.readOutbound(), "one buffer");
+                assertEquals(length < 256, out.getByte(out.readerIndex()) == 0, kind);
+                assertArrayEquals(data, unpack(ByteBufUtil.getBytes(out)), kind);
+                assertTrue(out.release());
+                assertEquals(0, packet.refCnt(), kind);
+            }
+        }
+        channel.finishAndReleaseAll();
+    }
+
+    /** The streams of libdeflate and java.util.zip differ, so this shows which of them did the work. */
+    @Test
+    void withoutNativeCodeTheBytesAreJavas() {
+        byte[] data = sample(5000);
+        byte[] expected = new byte[Deflate.zlibBound(data.length)];
+        try (DeflateContext context = Deflate.javaBackend().createContext(6)) {
+            expected = java.util.Arrays.copyOf(expected, context.zlibCompress(data, 0, data.length, expected, 0, expected.length));
+        }
+        EmbeddedChannel channel = Buffers.channel(this.alloc, new CompressionEncoder(6, 256, false));
+        channel.writeOutbound(this.alloc.directBuffer().writeBytes(data));
+        ByteBuf sent = Unpooled.wrappedBuffer(Buffers.sent(channel));
+        assertEquals(data.length, VarInts.read(sent));
+        assertArrayEquals(expected, ByteBufUtil.getBytes(sent));
+        channel.finish();
     }
 
     @Test

@@ -24,6 +24,17 @@ public interface SizeLimits {
     int maxPacket(Channel channel);
 
     /**
+     * What to write behind a limit in messages about data that is too large, for example {@code " (setting max-packet-size)"}, so that
+     * people know where to change it.
+     *
+     * @param channel the connection
+     * @return any text; nothing if this is not overridden
+     */
+    default String note(Channel channel) {
+        return "";
+    }
+
+    /**
      * The same limits for every connection.
      *
      * @param maxFrame  the largest frame, without its length

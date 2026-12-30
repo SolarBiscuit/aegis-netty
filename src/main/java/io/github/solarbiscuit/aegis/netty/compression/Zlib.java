@@ -8,7 +8,7 @@ import io.github.solarbiscuit.aegis.deflate.DeflateContext;
 import io.netty.buffer.ByteBuf;
 
 /**
- * Takes Netty's buffers to aegis-deflate: by address if both sides know how, otherwise as {@code ByteBuffer}s. The inputs can be any
+ * Takes Netty's buffers to aegis-deflate: by address if both sides know how ({@code addresses}: the context does), otherwise as {@code ByteBuffer}s. The inputs can be any
  * buffer and stay as they are, because other threads may be sending the same one. The outputs are new buffers from an allocator.
  */
 final class Zlib {
@@ -16,11 +16,11 @@ final class Zlib {
     }
 
     /** Appends the compressed input to the output, which has to have room for {@link Deflate#zlibBound}. */
-    static void compress(DeflateContext context, ByteBuf in, ByteBuf out) {
+    static void compress(DeflateContext context, boolean addresses, ByteBuf in, ByteBuf out) {
         int length = in.readableBytes();
         int at = out.writerIndex();
         int room = out.writableBytes();
-        int written = byAddress(in, out)
+        int written = byAddress(addresses, in, out)
                 ? context.zlibCompressAddress(in.memoryAddress() + in.readerIndex(), length, out.memoryAddress() + at, room)
                 : context.zlibCompress(view(in), out.internalNioBuffer(at, room));
         if (written == 0) {
@@ -34,8 +34,8 @@ final class Zlib {
      *
      * @return how many bytes of the input the stream took
      */
-    static int decompress(DeflateContext context, ByteBuf in, ByteBuf out, int size) throws DataFormatException {
-        int used = byAddress(in, out)
+    static int decompress(DeflateContext context, boolean addresses, ByteBuf in, ByteBuf out, int size) throws DataFormatException {
+        int used = byAddress(addresses, in, out)
                 ? context.zlibDecompressAddress(in.memoryAddress() + in.readerIndex(), in.readableBytes(), out.memoryAddress(), size)
                 : context.zlibDecompress(view(in), out.internalNioBuffer(0, size), size);
         out.setIndex(0, size);
@@ -54,8 +54,8 @@ final class Zlib {
         }
     }
 
-    private static boolean byAddress(ByteBuf in, ByteBuf out) {
-        return in.hasMemoryAddress() && out.hasMemoryAddress() && Deflate.backend().supportsRawAddresses();
+    private static boolean byAddress(boolean addresses, ByteBuf in, ByteBuf out) {
+        return addresses && in.hasMemoryAddress() && out.hasMemoryAddress();
     }
 
     /** With a position of its own, which internalNioBuffer() would not have. Netty makes a copy if the buffer has several parts. */

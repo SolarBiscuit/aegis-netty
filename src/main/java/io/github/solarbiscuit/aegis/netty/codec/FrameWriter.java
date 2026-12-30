@@ -45,7 +45,7 @@ public final class FrameWriter {
             int length = packet.readableBytes();
             int max = this.limits.maxFrame(ctx.channel());
             if (length > max) {
-                throw new EncoderException("Cannot send a frame of " + length + " bytes, the limit is " + max);
+                throw new EncoderException("Cannot send a frame of " + length + " bytes, the limit is " + max + this.limits.note(ctx.channel()));
             }
             if (!Headroom.prependVarInt(packet, length)) {
                 header = ctx.alloc().ioBuffer(VarInts.MAX_BYTES);

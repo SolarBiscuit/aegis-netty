@@ -4,6 +4,7 @@ import java.nio.channels.ClosedChannelException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.github.solarbiscuit.aegis.deflate.Deflate;
+import io.github.solarbiscuit.aegis.deflate.DeflateBackend;
 import io.github.solarbiscuit.aegis.deflate.DeflateContext;
 import io.netty.channel.Channel;
 import io.netty.util.concurrent.FastThreadLocal;
@@ -11,7 +12,8 @@ import io.netty.util.concurrent.FastThreadLocal;
 /**
  * One handler's share of its thread's compression context.
  * <ul>
- * <li>Each thread has one context per level in use, for all of its handlers. Only that thread works with it.</li>
+ * <li>Each thread has one context per level in use, for all of its handlers. Only that thread works with it. Handlers that must not
+ * use native code have contexts of their own.</li>
  * <li>The share is taken when the handler needs the context for the first time. The last handler that gives its share back closes
  * the context, and so does the end of the thread.</li>
  * <li>A connection that moves to another thread gets a share there and gives the old one back.</li>
@@ -19,11 +21,11 @@ import io.netty.util.concurrent.FastThreadLocal;
  * Belongs to the handler, and like it is used by one thread at a time.
  */
 final class ContextShare {
-    /** One slot per level. Netty clears this when one of its threads ends, whatever kind of thread it is. */
+    /** One slot per level, first for the best backend, then for {@code java.util.zip}. Netty clears this when one of its threads ends, whatever kind of thread it is. */
     private static final FastThreadLocal<Shared[]> OF_THREAD = new FastThreadLocal<>() {
         @Override
         protected Shared[] initialValue() {
-            return new Shared[Deflate.MAX_LEVEL + 1];
+            return new Shared[2 * (Deflate.MAX_LEVEL + 1)];
         }
 
         @Override
@@ -37,14 +39,26 @@ final class ContextShare {
     };
 
     private final int level;
+    private final boolean nativeCode;
     private Shared shared;
     private boolean over;
 
-    ContextShare(int level) {
+    ContextShare(int level, boolean nativeCode) {
         if (level < Deflate.MIN_LEVEL || level > Deflate.MAX_LEVEL) {
             throw new IllegalArgumentException("level " + level + " is not in " + Deflate.MIN_LEVEL + " to " + Deflate.MAX_LEVEL);
         }
         this.level = level;
+        this.nativeCode = nativeCode;
+    }
+
+    /** Chosen when it is needed, because the first call for native code takes long. */
+    private DeflateBackend backend() {
+        return this.nativeCode ? Deflate.backend() : Deflate.javaBackend();
+    }
+
+    /** Whether the context can be given memory addresses. */
+    boolean takesAddresses() {
+        return backend().supportsRawAddresses();
     }
 
     /**
@@ -67,10 +81,11 @@ final class ContextShare {
         }
         giveBack();
         Shared[] slots = OF_THREAD.get();
-        Shared found = slots[this.level];
+        int slot = this.nativeCode ? this.level : Deflate.MAX_LEVEL + 1 + this.level;
+        Shared found = slots[slot];
         if (found == null || !found.join()) {
-            found = new Shared(Deflate.createContext(this.level));
-            slots[this.level] = found;
+            found = new Shared(backend().createContext(this.level));
+            slots[slot] = found;
         }
         this.shared = found;
         return found.context;

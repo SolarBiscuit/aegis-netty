@@ -30,7 +30,7 @@ public final class CompressionDecoder extends ChannelInboundHandlerAdapter {
 
     private final SizeLimits limits;
     private final OffenceListener listener;
-    private final ContextShare share = new ContextShare(Deflate.DEFAULT_LEVEL); // the level does not matter for decompressing
+    private final ContextShare share;
     /** One object, so that a packet never sees one new value and one old one. */
     private volatile Settings settings;
     private boolean refused;
@@ -47,6 +47,20 @@ public final class CompressionDecoder extends ChannelInboundHandlerAdapter {
      * @param checkThreshold whether to refuse compressed packets below the threshold. Minecraft's server does, its client does not
      */
     public CompressionDecoder(SizeLimits limits, OffenceListener listener, int threshold, boolean checkThreshold) {
+        this(limits, listener, threshold, checkThreshold, true);
+    }
+
+    /**
+     * Creates the handler for one connection, for programs with a setting that turns native code off.
+     *
+     * @param limits         how large a packet may be
+     * @param listener       is told about wrong data; {@link OffenceListener#NONE} for a client
+     * @param threshold      the other side compresses packets with at least this many bytes
+     * @param checkThreshold whether to refuse compressed packets below the threshold. Minecraft's server does, its client does not
+     * @param nativeCode     false to use {@code java.util.zip} even where libdeflate runs
+     */
+    public CompressionDecoder(SizeLimits limits, OffenceListener listener, int threshold, boolean checkThreshold, boolean nativeCode) {
+        this.share = new ContextShare(Deflate.DEFAULT_LEVEL, nativeCode); // the level does not matter for decompressing
         this.limits = Objects.requireNonNull(limits, "limits");
         this.listener = Objects.requireNonNull(listener, "listener");
         this.settings = new Settings(checkThreshold(threshold), checkThreshold, false);
@@ -131,7 +145,7 @@ public final class CompressionDecoder extends ChannelInboundHandlerAdapter {
         }
         int max = this.limits.maxPacket(channel);
         if (size > max) {
-            throw refuse(channel, Offence.COMPRESSION_BOMB, "a size of " + size + " bytes, limit " + max);
+            throw refuse(channel, Offence.COMPRESSION_BOMB, "a size of " + size + " bytes, limit " + max + this.limits.note(channel));
         }
         int length = frame.readableBytes();
         if (length < 2) {
@@ -147,7 +161,7 @@ public final class CompressionDecoder extends ChannelInboundHandlerAdapter {
         DeflateContext context = this.share.get(channel);
         ByteBuf packet = ctx.alloc().ioBuffer(size);
         try {
-            int used = Zlib.decompress(context, frame, packet, size);
+            int used = Zlib.decompress(context, this.share.takesAddresses(), frame, packet, size);
             if (now.refuseTrailingBytes && used < length) {
                 throw refuse(channel, Offence.BAD_COMPRESSION, (length - used) + " bytes after the compressed data");
             }

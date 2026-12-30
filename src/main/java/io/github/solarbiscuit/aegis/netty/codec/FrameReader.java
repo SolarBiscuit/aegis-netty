@@ -70,7 +70,7 @@ public final class FrameReader {
             }
             int max = this.limits.maxFrame(channel);
             if (length > max) {
-                throw refuse(channel, in, Offence.OVERSIZED_FRAME, length + " bytes, limit " + max);
+                throw refuse(channel, in, Offence.OVERSIZED_FRAME, length + " bytes, limit " + max + this.limits.note(channel));
             }
             if (length > end - at) {
                 return null;

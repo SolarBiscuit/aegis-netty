@@ -31,7 +31,18 @@ public final class CompressionEncoder extends ChannelOutboundHandlerAdapter {
      * @param threshold packets with at least this many bytes are compressed
      */
     public CompressionEncoder(int level, int threshold) {
-        this.share = new ContextShare(level);
+        this(level, threshold, true);
+    }
+
+    /**
+     * Creates the handler for one connection, for programs with a setting that turns native code off.
+     *
+     * @param level      0 (store only) to 12 (smallest and slow); 6 is a good balance. Without libdeflate, levels above 9 work like 9
+     * @param threshold  packets with at least this many bytes are compressed
+     * @param nativeCode false to use {@code java.util.zip} even where libdeflate runs
+     */
+    public CompressionEncoder(int level, int threshold, boolean nativeCode) {
+        this.share = new ContextShare(level, nativeCode);
         setThreshold(threshold);
     }
 
@@ -91,7 +102,7 @@ public final class CompressionEncoder extends ChannelOutboundHandlerAdapter {
         ByteBuf out = ctx.alloc().ioBuffer(Math.addExact(Headroom.BYTES + VarInts.MAX_BYTES, Deflate.zlibBound(length)));
         try {
             VarInts.write(Headroom.reserve(out), length);
-            Zlib.compress(context, packet, out);
+            Zlib.compress(context, this.share.takesAddresses(), packet, out);
             // It may wait a long time for a slow client. The limits for that count what is in a buffer, not how large it is.
             int unused = out.writableBytes();
             if (unused >= MIN_UNUSED && unused >= out.writerIndex()) {

@@ -1,6 +1,8 @@
 package io.github.solarbiscuit.aegis.netty.compression;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,6 +13,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.BlockingQueue;
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import io.github.solarbiscuit.aegis.deflate.Deflate;
+import io.github.solarbiscuit.aegis.deflate.DeflateBackend;
 import io.github.solarbiscuit.aegis.deflate.DeflateContext;
 import io.github.solarbiscuit.aegis.deflate.NativeCounters;
 import io.github.solarbiscuit.aegis.netty.codec.Buffers;
@@ -189,7 +193,7 @@ class ContextShareTest {
     void c7_theEndOfAThreadClosesWhatIsLeft() throws Exception {
         start(2);
         EmbeddedChannel registered = new EmbeddedChannel();
-        ContextShare forgotten = new ContextShare(6);
+        ContextShare forgotten = new ContextShare(6, true);
         on(this.group.next(), () -> forgotten.get(registered));
         assertEquals(1, NativeCounters.live());
         this.group.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync();
@@ -226,9 +230,9 @@ class ContextShareTest {
         EmbeddedChannel channel = new EmbeddedChannel();
         EventLoop a = this.group.next();
         EventLoop b = this.group.next();
-        ContextShare one = new ContextShare(6);
-        ContextShare two = new ContextShare(6);
-        ContextShare fast = new ContextShare(1);
+        ContextShare one = new ContextShare(6, true);
+        ContextShare two = new ContextShare(6, true);
+        ContextShare fast = new ContextShare(1, true);
         DeflateContext first = on(a, () -> one.get(channel));
         assertSame(first, on(a, () -> one.get(channel)));
         assertSame(first, on(a, () -> two.get(channel)));
@@ -245,11 +249,50 @@ class ContextShareTest {
         assertThrows(ClosedChannelException.class, () -> two.get(channel), "after the end");
     }
 
+    /** For a setting that turns native code off: it must not affect others in the process, or be affected by them. */
+    @Test
+    void withoutNativeCodeItIsJavaWhateverOthersUse() throws Exception {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        ContextShare best = new ContextShare(6, true);
+        ContextShare java = new ContextShare(6, false);
+        ContextShare alsoJava = new ContextShare(6, false);
+        DeflateContext first = best.get(channel);
+        DeflateContext second = java.get(channel);
+        assertNotSame(first, second);
+        assertSame(second, alsoJava.get(channel));
+        assertEquals(2, NativeCounters.live());
+        assertEquals(Deflate.backend().supportsRawAddresses(), best.takesAddresses());
+        assertFalse(java.takesAddresses());
+
+        byte[] data = new byte[5000]; // libdeflate and java.util.zip make different streams of it
+        for (int i = 0; i < data.length; i++) {
+            data[i] = (byte) (i * i % 61);
+        }
+        assertArrayEquals(compressed(Deflate.javaBackend(), data), compressed(java.get(channel), data));
+        assertArrayEquals(compressed(Deflate.backend(), data), compressed(best.get(channel), data));
+        best.end();
+        assertSame(second, java.get(channel));
+        java.end();
+        alsoJava.end();
+        assertEquals(0, NativeCounters.live());
+    }
+
+    private static byte[] compressed(DeflateBackend backend, byte[] data) {
+        try (DeflateContext context = backend.createContext(6)) {
+            return compressed(context, data);
+        }
+    }
+
+    private static byte[] compressed(DeflateContext context, byte[] data) {
+        byte[] out = new byte[Deflate.zlibBound(data.length)];
+        return Arrays.copyOf(out, context.zlibCompress(data, 0, data.length, out, 0, out.length));
+    }
+
     /** Some programs clear Netty's thread-locals themselves. */
     @Test
     void aThreadThatWasClearedGetsANewContext() throws Exception {
         EmbeddedChannel channel = new EmbeddedChannel();
-        ContextShare share = new ContextShare(6);
+        ContextShare share = new ContextShare(6, true);
         DeflateContext first = share.get(channel);
         FastThreadLocal.removeAll();
         assertEquals(0, NativeCounters.live());
@@ -270,12 +313,12 @@ class ContextShareTest {
         List<ContextShare> shares = new ArrayList<>();
         for (int i = 0; i < 6000; i++) {
             if (shares.size() < 4) {
-                shares.add(new ContextShare(1));
+                shares.add(new ContextShare(1, true));
             }
             ContextShare share = shares.get(random.nextInt(shares.size()));
             int here = random.nextInt(2);
             var other = loops[1 - here].submit(() -> {
-                ContextShare another = new ContextShare(1);
+                ContextShare another = new ContextShare(1, true);
                 int size = compress(another, channel, data);
                 another.end();
                 return size;

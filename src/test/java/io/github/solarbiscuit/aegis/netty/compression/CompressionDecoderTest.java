@@ -86,15 +86,35 @@ class CompressionDecoderTest {
     @Test
     void everyKindOfBufferIsDecompressed() {
         for (ByteBufAllocator alloc : Buffers.allocators()) {
-            EmbeddedChannel channel = Buffers.channel(alloc, decoder());
-            for (int length : new int[] {256, 5000, 70_000, MAX}) {
-                byte[] data = CompressionEncoderTest.sample(length);
-                byte[] frame = frame(length, zlib(data, 6));
-                for (ByteBuf in : CompressionEncoderTest.kinds(alloc, frame)) {
-                    assertArrayEquals(data, receive(channel, in), () -> length + " bytes from " + in);
-                    assertEquals(0, in.refCnt());
-                }
+            everyKindOfBufferIsDecompressed(alloc, decoder());
+            everyKindOfBufferIsDecompressed(alloc, new CompressionDecoder(LIMITS, this.listener, 256, true, false));
+        }
+    }
+
+    private static void everyKindOfBufferIsDecompressed(ByteBufAllocator alloc, CompressionDecoder decoder) {
+        EmbeddedChannel channel = Buffers.channel(alloc, decoder);
+        for (int length : new int[] {256, 5000, 70_000, MAX}) {
+            byte[] data = CompressionEncoderTest.sample(length);
+            byte[] frame = frame(length, zlib(data, 6));
+            for (ByteBuf in : CompressionEncoderTest.kinds(alloc, frame)) {
+                assertArrayEquals(data, receive(channel, in), () -> length + " bytes from " + in);
+                assertEquals(0, in.refCnt());
             }
+        }
+        channel.finish();
+    }
+
+    /** The two directions of a connection share a context only if both may use native code, or neither. */
+    @Test
+    void nativeCodeCanBeTurnedOffForEachDirection() {
+        for (int i = 0; i < 4; i++) {
+            boolean sending = (i & 1) == 0;
+            boolean receiving = (i & 2) == 0;
+            EmbeddedChannel channel = Buffers.channel(this.alloc, new CompressionEncoder(6, 256, sending), new CompressionDecoder(LIMITS, this.listener, 256, true, receiving));
+            byte[] data = CompressionEncoderTest.sample(1000);
+            channel.writeOutbound(this.alloc.directBuffer().writeBytes(data));
+            assertArrayEquals(data, receive(channel, this.alloc.directBuffer().writeBytes(Buffers.sent(channel))));
+            assertEquals(sending == receiving ? 1 : 2, NativeCounters.live());
             channel.finish();
         }
     }
@@ -188,11 +208,17 @@ class CompressionDecoderTest {
             public int maxPacket(io.netty.channel.Channel channel) {
                 return limit[0];
             }
+
+            @Override
+            public String note(io.netty.channel.Channel channel) {
+                return " (setting x)";
+            }
         };
         EmbeddedChannel channel = Buffers.channel(this.alloc, new CompressionDecoder(limits, this.listener, 256, true));
         assertEquals(1000, receive(channel, Unpooled.wrappedBuffer(frame(1000, zlib(new byte[1000], 6)))).length, "exactly the limit");
         limit[0] = 999;
-        assertThrows(RejectedDataException.class, () -> channel.writeInbound(Unpooled.wrappedBuffer(frame(1000, zlib(new byte[1000], 6)))));
+        RejectedDataException e = assertThrows(RejectedDataException.class, () -> channel.writeInbound(Unpooled.wrappedBuffer(frame(1000, zlib(new byte[1000], 6)))));
+        assertEquals("Bad compressed packet: a size of 1000 bytes, limit 999 (setting x)", e.getMessage());
         assertEquals(List.of(Offence.COMPRESSION_BOMB), this.offences);
         channel.finish();
     }

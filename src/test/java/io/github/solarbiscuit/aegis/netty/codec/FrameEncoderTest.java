@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -80,6 +81,33 @@ class FrameEncoderTest {
         assertNull(channel.readOutbound());
         Buffers.assertAllReleased(this.alloc);
         assertTrue(channel.writeOutbound(packet(Buffers.random(100), true)), "the connection goes on");
+        channel.finishAndReleaseAll();
+        Buffers.assertAllReleased(this.alloc);
+    }
+
+    /** In both directions, so that people know what to change. */
+    @Test
+    void aLimitCanSayWhereItComesFrom() {
+        SizeLimits limits = new SizeLimits() {
+            @Override
+            public int maxFrame(io.netty.channel.Channel channel) {
+                return 100;
+            }
+
+            @Override
+            public int maxPacket(io.netty.channel.Channel channel) {
+                return 100;
+            }
+
+            @Override
+            public String note(io.netty.channel.Channel channel) {
+                return " (setting x)";
+            }
+        };
+        EmbeddedChannel channel = Buffers.channel(this.alloc, new FrameEncoder(limits), new FrameDecoder(limits, (ch, offence, detail) -> assertEquals("101 bytes, limit 100 (setting x)", detail)));
+        assertEquals("Cannot send a frame of 101 bytes, the limit is 100 (setting x)", channel.write(packet(Buffers.random(101), true)).cause().getMessage());
+        RejectedDataException e = assertThrows(RejectedDataException.class, () -> channel.writeInbound(this.alloc.directBuffer().writeByte(101)));
+        assertEquals("Bad frame: 101 bytes, limit 100 (setting x)", e.getMessage());
         channel.finishAndReleaseAll();
         Buffers.assertAllReleased(this.alloc);
     }
