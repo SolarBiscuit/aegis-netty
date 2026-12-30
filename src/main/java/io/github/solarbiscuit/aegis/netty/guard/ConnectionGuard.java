@@ -76,6 +76,7 @@ public final class ConnectionGuard implements OffenceListener {
     /**
      * To be called for each new connection, as early as possible. Resets it if its address has too many or is banned. Otherwise it
      * counts as not logged in until {@link #loggedIn} is called or it is closed. {@link EarlyRefusal} does this where it costs least.
+     * A connection is only counted once, however often this is called.
      *
      * @param channel the new connection. It does not have to be registered with a Netty thread yet
      * @return false if it was refused and is closed
@@ -83,6 +84,10 @@ public final class ConnectionGuard implements OffenceListener {
     public boolean connected(Channel channel) {
         InetAddress address = address(channel);
         if (address == null) {
+            return true;
+        }
+        State known = channel.attr(STATE).get();
+        if (known != null && known.ticket != null) {
             return true;
         }
         Ticket ticket = this.throttle.tryAccept(address);

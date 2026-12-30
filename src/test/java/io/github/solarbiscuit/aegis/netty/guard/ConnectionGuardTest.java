@@ -74,6 +74,22 @@ class ConnectionGuardTest {
         assertTrue(first.isOpen() == false && third.isOpen() == false);
     }
 
+    /** Early and again when it is active, as for a listener that got its EarlyRefusal late: only that call sees the first connections (NTY-004). */
+    @Test
+    void aConnectionIsCountedOnce() {
+        ConnectionGuard guard = guard(GuardSettings.builder().throttle(3, Duration.ofSeconds(3), 2));
+        EmbeddedChannel first = from("203.0.113.7");
+        for (int i = 0; i < 10; i++) {
+            assertTrue(guard.connected(first));
+        }
+        assertTrue(guard.connected(from("203.0.113.7")), "one place was taken, not two");
+        guard.loggedIn(first);
+        assertTrue(guard.connected(first), "nor is it counted after its login");
+        assertTrue(guard.connected(from("203.0.113.7")), "three connections, so three taken from the bucket");
+        assertFalse(guard.connected(from("203.0.113.7")));
+        assertTrue(first.isOpen());
+    }
+
     @Test
     void whoIsRefusedEarlyIsNotPassedOn() {
         EmbeddedChannel listener = new EmbeddedChannel(new EarlyRefusal(guard(GuardSettings.builder().throttle(100, Duration.ofSeconds(3), 1))));

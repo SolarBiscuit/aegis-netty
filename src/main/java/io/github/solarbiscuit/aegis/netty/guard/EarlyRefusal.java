@@ -12,7 +12,9 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
  * server about half as much. It belongs to the channel that listens, not to the connections:
  * {@code new ServerBootstrap().handler(new EarlyRefusal(guard))}, or {@code pipeline().addFirst} on a channel that listens already.
  * <p>
- * It calls {@link ConnectionGuard#connected} itself. Calling that again for the same connection would count it twice.
+ * It calls {@link ConnectionGuard#connected} itself. On a channel that listens already, Netty leaves this handler out until the channel's
+ * thread has set it up, and connections that arrive before that are not checked. So call {@code connected} for each connection there as well,
+ * for example in {@code channelActive}: those that were checked here are not counted again.
  */
 @ChannelHandler.Sharable
 public final class EarlyRefusal extends ChannelInboundHandlerAdapter {

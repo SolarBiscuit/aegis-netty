@@ -181,6 +181,17 @@ class SecurityLogTest {
     }
 
     @Test
+    void theFileOfTheLastStartGoesOn(@TempDir Path dir) throws Exception {
+        Path file = Files.writeString(dir.resolve("security.log"), "from the last start\n");
+        try (SecurityLog log = log(file)) {
+            record(log, ip("203.0.113.7"), Offence.BAD_FRAME, "now");
+        }
+        List<String> lines = Files.readAllLines(file);
+        assertEquals("from the last start", lines.get(0));
+        assertEquals(2, lines.size(), lines.toString());
+    }
+
+    @Test
     void aFileThatCannotBeWrittenIsReportedOncePerMinute(@TempDir Path dir) throws Exception {
         Path file = Files.createDirectory(dir.resolve("a-folder"));
         SecurityLog log = log(file);
